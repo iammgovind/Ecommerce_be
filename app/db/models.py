@@ -1,7 +1,8 @@
 import enum
 from datetime import datetime, timezone
+from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Enum, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -15,6 +16,122 @@ class Role(str, enum.Enum):
     ADMIN = "ADMIN"
     OPERATOR = "OPERATOR"
     VIEWER = "VIEWER"
+
+
+class EventStatus(str, enum.Enum):
+    CONSUMED = "CONSUMED"
+    DEAD_LETTERED = "DEAD_LETTERED"
+    EXPIRED = "EXPIRED"
+
+
+class Event(Base):
+    """A message on the event bus (payments.captured)."""
+
+    __tablename__ = "events"
+
+    event_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    topic: Mapped[str] = mapped_column(String(60), index=True)
+    payment_id: Mapped[str] = mapped_column(String(30), index=True)
+    cart_id: Mapped[str] = mapped_column(String(30), index=True)
+    schema_version: Mapped[str] = mapped_column(String(10))
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[EventStatus] = mapped_column(Enum(EventStatus), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class OrderStatus(str, enum.Enum):
+    CONFIRMED = "CONFIRMED"
+    CANCELLED = "CANCELLED"
+
+
+class OrderSource(str, enum.Enum):
+    EVENT = "EVENT"
+    RETRY_JOB = "RETRY_JOB"
+    AGENT_RECOVERY = "AGENT_RECOVERY"
+
+
+class Order(Base):
+    """The order service's record. payment_id is the link to the payment gateway."""
+
+    __tablename__ = "orders"
+
+    order_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    payment_id: Mapped[str] = mapped_column(String(30), unique=True)
+    cart_id: Mapped[str] = mapped_column(String(30), index=True)
+    customer_email: Mapped[str] = mapped_column(String(255))
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    status: Mapped[OrderStatus] = mapped_column(Enum(OrderStatus), default=OrderStatus.CONFIRMED)
+    source: Mapped[OrderSource] = mapped_column(Enum(OrderSource), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class PaymentStatus(str, enum.Enum):
+    CAPTURED = "CAPTURED"
+    FAILED = "FAILED"
+    PENDING = "PENDING"
+    REFUNDED = "REFUNDED"
+
+
+class Payment(Base):
+    """The payment gateway's record of a charge attempt."""
+
+    __tablename__ = "payments"
+
+    payment_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    cart_id: Mapped[str] = mapped_column(String(30), index=True)
+    customer_email: Mapped[str] = mapped_column(String(255))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    method: Mapped[str] = mapped_column(String(20))
+    status: Mapped[PaymentStatus] = mapped_column(Enum(PaymentStatus), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class LogLevel(str, enum.Enum):
+    INFO = "INFO"
+    WARN = "WARN"
+    ERROR = "ERROR"
+
+
+class AppLog(Base):
+    """A line written by one of the (synthetic) services."""
+
+    __tablename__ = "app_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime, index=True)
+    service: Mapped[str] = mapped_column(String(60), index=True)
+    level: Mapped[LogLevel] = mapped_column(Enum(LogLevel), index=True)
+    message: Mapped[str] = mapped_column(String(500))
+    trace_id: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    payment_id: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+
+
+class DeploymentStatus(str, enum.Enum):
+    SUCCESS = "SUCCESS"
+    FAILED = "FAILED"
+    ROLLED_BACK = "ROLLED_BACK"
+
+
+class Deployment(Base):
+    """A release recorded by the (synthetic) CI/CD pipeline."""
+
+    __tablename__ = "deployments"
+    __table_args__ = (UniqueConstraint("service", "version", name="uq_deployment_service_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    service: Mapped[str] = mapped_column(String(60), index=True)
+    version: Mapped[str] = mapped_column(String(30))
+    deployed_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    deployed_by: Mapped[str] = mapped_column(String(80))
+    status: Mapped[DeploymentStatus] = mapped_column(Enum(DeploymentStatus), default=DeploymentStatus.SUCCESS)
+    summary: Mapped[str] = mapped_column(String(255))
+    changes: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class RevokedToken(Base):

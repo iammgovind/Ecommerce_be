@@ -303,6 +303,14 @@ All routes except register, login and health require `Authorization: Bearer <JWT
 | POST | `/auth/logout` | Invalidates the current token immediately (stored in `revoked_tokens` by `jti`) | any |
 | GET | `/auth/users` | List users | ADMIN |
 | PATCH | `/auth/users/{id}/role` | Change a user's role (cannot change own role) | ADMIN |
+| GET | `/deployments` | List releases, newest first (filters: service, from, to) | any |
+| POST | `/deployments` | Record a release (mimics a CI/CD webhook) | ADMIN |
+| GET | `/logs` | Search logs, oldest first, paged (filters: service, level, from, to, q, payment_id, limit, offset) | any |
+| GET | `/payments` | Search payment gateway records in INR, oldest first, paged (filters: status, from, to, payment_id, cart_id, limit, offset) | any |
+| GET | `/orders` | Search order service records, oldest first, paged (filters: order_id, payment_id, cart_id, source, from, to, limit, offset) | any |
+| GET | `/events` | Search event bus messages, oldest first, paged (filters: event_id, payment_id, cart_id, status, from, to, limit, offset) | any |
+| POST | `/demo/reset` | Wipe and rebuild the synthetic data in one transaction (body `{"confirm": true}`); users are kept; 409 if already running | ADMIN |
+| GET | `/summary` | Dashboard of symptoms only: totals, payments by status, latest release, errors since it, and a 15-minute chart (07:00-12:00) of payments vs orders vs parked events | any |
 | GET | `/auth/me` | Current user | any |
 | GET | `/health` | Liveness | public |
 
