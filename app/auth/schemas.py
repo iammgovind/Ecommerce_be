@@ -34,6 +34,12 @@ class LoginRequest(BaseModel):
     )
 
 
+class RoleUpdateRequest(BaseModel):
+    role: Role
+
+    model_config = ConfigDict(json_schema_extra={"example": {"role": "OPERATOR"}})
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

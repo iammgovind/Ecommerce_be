@@ -1,15 +1,10 @@
 """Creates the MySQL database if missing; with --seed, adds a default admin user (dev only)."""
 import sys
 
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 
-from app.auth.security import hash_password
 from app.config import settings
-from app.db.models import Role, User
-from app.db.session import SessionLocal
-
-ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "Admin12345"
+from app.db.seed import seed_users
 
 
 def create_database() -> None:
@@ -24,25 +19,9 @@ def create_database() -> None:
         conn.commit()
 
 
-def seed_admin() -> None:
-    with SessionLocal() as db:
-        if db.scalar(select(User).where(User.email == ADMIN_EMAIL)):
-            return
-        db.add(
-            User(
-                email=ADMIN_EMAIL,
-                full_name="Demo Admin",
-                password_hash=hash_password(ADMIN_PASSWORD),
-                role=Role.ADMIN,
-            )
-        )
-        db.commit()
-
-
 if __name__ == "__main__":
     if "--seed" in sys.argv:
-        seed_admin()
-        print(f"Seeded admin {ADMIN_EMAIL}")
+        print(f"Created: {seed_users() or 'nothing (already present)'}")
     else:
         create_database()
         print(f"Database {settings.db_name} ready")

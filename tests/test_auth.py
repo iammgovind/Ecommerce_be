@@ -58,6 +58,30 @@ def test_logout_invalidates_token(creds):
     assert _login(creds).status_code == 200
 
 
+def test_admin_can_promote_user_and_effect_is_immediate(creds):
+    user_id = client.post("/auth/register", json=creds).json()["id"]
+    user_h = {"Authorization": f"Bearer {_login(creds).json()['access_token']}"}
+    admin = client.post("/auth/login", json={"email": "admin@example.com", "password": "Admin12345"}).json()
+    admin_h = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    assert client.get("/auth/users", headers=user_h).status_code == 403
+    assert client.patch(f"/auth/users/{user_id}/role", json={"role": "OPERATOR"}, headers=user_h).status_code == 403
+
+    r = client.patch(f"/auth/users/{user_id}/role", json={"role": "OPERATOR"}, headers=admin_h)
+    assert r.status_code == 200 and r.json()["role"] == "OPERATOR"
+    # Role is read from the database on each request, so the old token reflects it at once
+    assert client.get("/auth/me", headers=user_h).json()["role"] == "OPERATOR"
+    assert any(u["id"] == user_id for u in client.get("/auth/users", headers=admin_h).json())
+
+
+def test_role_change_edge_cases():
+    admin = client.post("/auth/login", json={"email": "admin@example.com", "password": "Admin12345"}).json()
+    h = {"Authorization": f"Bearer {admin['access_token']}"}
+    assert client.patch("/auth/users/999999/role", json={"role": "VIEWER"}, headers=h).status_code == 404
+    assert client.patch(f"/auth/users/{admin['user']['id']}/role", json={"role": "VIEWER"}, headers=h).status_code == 409
+    assert client.patch("/auth/users/1/role", json={"role": "SUPERUSER"}, headers=h).status_code == 422
+
+
 def test_token_is_valid_for_24_hours(creds):
     client.post("/auth/register", json=creds)
     body = _login(creds).json()

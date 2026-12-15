@@ -301,6 +301,8 @@ All routes except register, login and health require `Authorization: Bearer <JWT
 | POST | `/auth/register` | Create user | public |
 | POST | `/auth/login` | Returns a 24-hour access token | public |
 | POST | `/auth/logout` | Invalidates the current token immediately (stored in `revoked_tokens` by `jti`) | any |
+| GET | `/auth/users` | List users | ADMIN |
+| PATCH | `/auth/users/{id}/role` | Change a user's role (cannot change own role) | ADMIN |
 | GET | `/auth/me` | Current user | any |
 | GET | `/health` | Liveness | public |
 

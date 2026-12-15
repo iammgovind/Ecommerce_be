@@ -4,11 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import get_current_user, get_token_payload
+from app.auth.deps import get_current_user, get_token_payload, require_roles
 from app.auth.schemas import (
     ErrorResponse,
     LoginRequest,
     RegisterRequest,
+    RoleUpdateRequest,
     TokenResponse,
     UserOut,
 )
@@ -87,3 +88,43 @@ def logout(payload: dict = Depends(get_token_payload), db: Session = Depends(get
 )
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@router.get(
+    "/users",
+    response_model=list[UserOut],
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+    summary="List all users (ADMIN only)",
+)
+def list_users(
+    _: User = Depends(require_roles(Role.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    return db.scalars(select(User).order_by(User.id)).all()
+
+
+@router.patch(
+    "/users/{user_id}/role",
+    response_model=UserOut,
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse, "description": "Not an admin"},
+        404: {"model": ErrorResponse, "description": "User not found"},
+        409: {"model": ErrorResponse, "description": "Admin cannot change their own role"},
+    },
+    summary="Change a user's role (ADMIN only)",
+)
+def change_role(
+    user_id: int,
+    body: RoleUpdateRequest,
+    admin: User = Depends(require_roles(Role.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if target.id == admin.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Admins cannot change their own role")
+    target.role = body.role
+    db.commit()
+    return target
