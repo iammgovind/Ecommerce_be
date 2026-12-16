@@ -22,6 +22,8 @@ class OrderOut(BaseModel):
 
 class OrderPage(BaseModel):
     total: int
+    total_amount: Decimal
+    currency: str = "INR"
     limit: int
     offset: int
     items: list[OrderOut]

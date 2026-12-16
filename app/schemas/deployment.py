@@ -5,6 +5,39 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.db.models import DeploymentStatus
 
 
+class FileChange(BaseModel):
+    path: str
+    additions: int
+    deletions: int
+
+
+class ConfigChange(BaseModel):
+    key: str
+    old: str
+    new: str
+
+
+class SchemaChange(BaseModel):
+    event: str
+    change: str
+    from_version: str
+    to_version: str
+
+
+class DiffData(BaseModel):
+    files_changed: list[FileChange] = Field(default_factory=list)
+    config_changes: list[ConfigChange] = Field(default_factory=list)
+    schema_changes: list[SchemaChange] = Field(default_factory=list)
+
+
+class DeploymentDiffOut(DiffData):
+    deployment_id: int
+    service: str
+    version: str
+    previous_version: str | None
+    deployed_at: datetime
+
+
 class DeploymentCreate(BaseModel):
     service: str = Field(min_length=2, max_length=60)
     version: str = Field(min_length=2, max_length=30)
@@ -13,6 +46,7 @@ class DeploymentCreate(BaseModel):
     status: DeploymentStatus = DeploymentStatus.SUCCESS
     summary: str = Field(min_length=2, max_length=255)
     changes: list[str] = Field(default_factory=list)
+    diff: DiffData | None = Field(default=None, description="Optional structured diff")
 
     model_config = ConfigDict(
         json_schema_extra={

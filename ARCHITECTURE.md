@@ -304,13 +304,87 @@ All routes except register, login and health require `Authorization: Bearer <JWT
 | GET | `/auth/users` | List users | ADMIN |
 | PATCH | `/auth/users/{id}/role` | Change a user's role (cannot change own role) | ADMIN |
 | GET | `/deployments` | List releases, newest first (filters: service, from, to) | any |
-| POST | `/deployments` | Record a release (mimics a CI/CD webhook) | ADMIN |
+| POST | `/deployments` | Record a release (mimics a CI/CD webhook); optional structured `diff` | ADMIN |
+| GET | `/deployments/{id}/diff` | What one release changed: files, config values, event schemas, previous version | any |
 | GET | `/logs` | Search logs, oldest first, paged (filters: service, level, from, to, q, payment_id, limit, offset) | any |
-| GET | `/payments` | Search payment gateway records in INR, oldest first, paged (filters: status, from, to, payment_id, cart_id, limit, offset) | any |
-| GET | `/orders` | Search order service records, oldest first, paged (filters: order_id, payment_id, cart_id, source, from, to, limit, offset) | any |
-| GET | `/events` | Search event bus messages, oldest first, paged (filters: event_id, payment_id, cart_id, status, from, to, limit, offset) | any |
+| GET | `/payments` | Search payment gateway records in INR, oldest first, paged, with `total_amount` over all matches (filters: status, from, to, payment_id, cart_id, limit, offset) | any |
+| GET | `/orders` | Search order service records, oldest first, paged, with `total_amount` over all matches (filters: order_id, payment_id, payment_ids (comma-separated, max 200), cart_id, source, from, to, limit, offset) | any |
+| GET | `/events` | Search event bus messages, oldest first, paged, with `status_counts` over all matches (filters: event_id, payment_id, payment_ids (comma-separated, max 200), cart_id, status, from, to, limit, offset) | any |
 | POST | `/demo/reset` | Wipe and rebuild the synthetic data in one transaction (body `{"confirm": true}`); users are kept; 409 if already running | ADMIN |
 | GET | `/summary` | Dashboard of symptoms only: totals, payments by status, latest release, errors since it, and a 15-minute chart (07:00-12:00) of payments vs orders vs parked events | any |
+| GET | `/tools` | List the tools the agent can call, with descriptions and input schemas | any |
+| POST | `/tools/call` | Run a tool by name with arguments; validates input, explains errors in plain language, logs every call | OPERATOR, ADMIN |
+| GET | `/tool-calls` | History of tool calls, newest first (filters: tool, status, limit, offset) | any |
+| GET | `/idempotency-keys` | Completed write actions, newest first (filters: action, target, limit, offset) | any |
+| GET | `/incident-reports` | List incident tickets, newest first (filters: status, severity, limit, offset) | any |
+| GET | `/incident-reports/{ref}` | One ticket with its full timeline | any |
+| GET | `/notifications` | The customer message outbox, newest first (filters: payment_id, template, incident_ref, customer_email, limit, offset); nothing is really sent | any |
+| GET | `/knowledge/search` | Search runbooks and past incidents by meaning (Chroma, local embeddings); cited chunks with relevance score (query, doc_type, top_k) | any |
+| GET | `/knowledge/documents` | Every document in the library with chunk counts | any |
+| POST | `/incidents/start` | Start an agent investigation (returns 202 with RUN-xxxx; works in the background) | OPERATOR, ADMIN |
+| GET | `/incidents` | All runs, newest first (filter: status) | any |
+| GET | `/incidents/{run_id}` | Run status, current step and the notebook (state) so far | any |
+| GET | `/incidents/{run_id}/events` | The run's timeline, oldest first; poll with `?after=<id>` | any |
+| GET | `/incidents/{run_id}/hypotheses` | Five hypotheses with evidence for and against, confidence, verdict, the chosen root cause and the past-incident assessment | any |
+| GET | `/incidents/{run_id}/plan` | The remediation plan awaiting approval: totals, steps and batches, what is left alone, risks with citations, canary dry runs, content hash; the run is `WAITING_APPROVAL` and nothing has changed | any |
+| POST | `/incidents/{run_id}/approve` | Approve the pending plan (body: `plan_hash`, `comment`); the hash must match; the starter cannot approve unless ADMIN or `ALLOW_SELF_APPROVAL=true`; run becomes `APPROVED` | OPERATOR, ADMIN |
+| POST | `/incidents/{run_id}/reject` | Reject with a reason; the run ends and nothing is changed | OPERATOR, ADMIN |
+| POST | `/incidents/{run_id}/edit` | Exclude payments or a bucket or use smaller batches; the agent re-plans a new version that needs a fresh approval | OPERATOR, ADMIN |
+| GET | `/incidents/{run_id}/approvals` | Every decision, newest first (who, when, plan version and hash) | any |
+| POST | `/incidents/{run_id}/execute` | Execute the approved plan in the background (also resumes a `STOPPED` run); only listed actions are allowed; canary, dry run and verification per batch | OPERATOR, ADMIN |
+| GET | `/incidents/{run_id}/execution` | Progress per step and batch, outcomes, the final reconciliation check | any |
+| POST | `/demo/inject-failure` | Arm a one-time fault (the Nth real replay is rejected) for the self-correction demo; `DELETE` or a reset disarms it | ADMIN |
+| POST | `/incidents/{run_id}/finalize` | Build the final report, resolve the ticket, save a lesson to memory; idempotent; only an executed run whose final reconciliation matched | OPERATOR, ADMIN |
+| GET | `/incidents/{run_id}/report` | The final report: headline, before and after, story and agent timelines, safety record, approvals, cited recommendations | any |
+| GET | `/memory/lessons` | What the agent has learned from finished incidents (kept across data resets unless `clear_memory` is set on reset) | any |
+| GET | `/memory/recall` | What the agent would recall for a description of the situation: similar lessons with a 0 to 1 score (threshold 0.35); read-only | any |
+| GET | `/incidents/{run_id}/stream` | Live timeline of one run as Server-Sent Events: replays what exists, then pushes new events; resume with `?after=` or `Last-Event-ID`; `follow=false` replays and closes; closes itself on COMPLETED or FAILED, or sends `timeout` after 10 quiet minutes | any |
+| GET | `/stream` | Live feed of every run's events, starting from now unless `after` is given | any |
+| GET | `/metrics` | Runs by status, timings, tool calls by tool, self-corrections, approvals, money recovered, lessons | any |
+| GET | `/metrics/prometheus` | The same numbers in the Prometheus text format | any |
+| GET | `/evaluation/answer-key` | What a correct investigation must find (counts, money, root cause), from the data generator | any |
+| GET | `/evaluation/run` | Checks a run against the answer key and the safety rules; read-only; PASS, FAIL or SKIP per check | ADMIN |
+
+Demo tools (run against the live API): `python -m scripts.run_demo [--inject-failure] [--scenario full|edit|reject] [--fresh-memory] [--pause] [--no-live]` plays the whole incident and ends with the scoreboard; `python -m scripts.evaluate [--run RUN-0001]` prints the scoreboard and exits non-zero if a check failed.
+
+React (fetch-based reader, because `EventSource` cannot send the JWT header):
+
+```ts
+export async function watchRun(runId: string, token: string, onEvent: (type: string, data: any) => void, signal: AbortSignal) {
+  let lastId = "";
+  for (;;) {                                   // reconnect, resuming where it stopped
+    const res = await fetch(`${API}/incidents/${runId}/stream`, {
+      headers: { Authorization: `Bearer ${token}`, ...(lastId && { "Last-Event-ID": lastId }) }, signal });
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      for (const block of buffer.split("\n\n").slice(0, -1)) {
+        const msg: any = {};
+        for (const line of block.split("\n")) {
+          if (line.startsWith(":")) continue;  // keep-alive
+          const i = line.indexOf(": "); msg[line.slice(0, i)] = line.slice(i + 2);
+        }
+        if (msg.id) lastId = msg.id;
+        if (msg.event) onEvent(msg.event, JSON.parse(msg.data));
+        if (msg.event === "run_state" && ["COMPLETED", "FAILED"].includes(JSON.parse(msg.data).status)) {/* last events follow, then it closes */}
+      }
+      buffer = buffer.slice(buffer.lastIndexOf("\n\n") + 2);
+    }
+    if (signal.aborted || /* run finished */ false) return;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+```
+
+Recall (step 24): after triage the agent calls the read tool `search_memory`. A strong match becomes a **lead**: that cause is tested first and labelled "recalled from LSN-xxxx". Memory never skips a check, changes a score or shapes the plan; the report's `memory` section says whether the recalled cause was confirmed or wrong this time.
+| GET | `/incidents/{run_id}/reconciliation` | Every payment in the incident window in exactly one bucket (REPLAY, REFUND, ALREADY_HEALED, ALREADY_REFUNDED, HEALTHY, NOT_AFFECTED, MANUAL_REVIEW) with a reason code; summary, money per bucket and a paged list (filters: bucket, limit, offset) | any |
+
+`/tool-calls` also accepts `run_id`. While a run is active, write tools are blocked in code until a plan is approved.
+
+Write tools (run through `POST /tools/call`, operator or admin, all dry-run by default and idempotent per payment): `replay_event` (creates the missing order from a parked event) and `refund_payment` (refunds the full amount when replay is impossible). The two lock each other out: a refunded payment cannot be replayed, and a payment with an order cannot be refunded.
 | GET | `/auth/me` | Current user | any |
 | GET | `/health` | Liveness | public |
 

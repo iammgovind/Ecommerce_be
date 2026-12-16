@@ -23,6 +23,7 @@ class EventOut(BaseModel):
 
 class EventPage(BaseModel):
     total: int
+    status_counts: dict[str, int]
     limit: int
     offset: int
     items: list[EventOut]

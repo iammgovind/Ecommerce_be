@@ -1,12 +1,12 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.auth.deps import get_current_user
 from app.auth.schemas import ErrorResponse
-from app.db.models import Event, EventStatus, User
+from app.connectors.events import MAX_PAYMENT_IDS, search_events
+from app.db.models import EventStatus, User
 from app.db.session import get_db
 from app.schemas.event import EventPage
 
@@ -19,9 +19,10 @@ router = APIRouter(prefix="/events", tags=["Events"])
     responses={401: {"model": ErrorResponse}},
     summary="Search event bus messages, oldest first",
 )
-def search_events(
+def search(
     event_id: str | None = Query(None),
     payment_id: str | None = Query(None, description="All events for this payment (shows duplicates)"),
+    payment_ids: str | None = Query(None, description="Comma-separated payment ids (max 200)"),
     cart_id: str | None = Query(None),
     status: EventStatus | None = Query(None, description="CONSUMED, DEAD_LETTERED or EXPIRED"),
     from_: datetime | None = Query(None, alias="from", description="Published at or after (UTC)"),
@@ -31,22 +32,12 @@ def search_events(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    filters = []
-    if event_id:
-        filters.append(Event.event_id == event_id)
-    if payment_id:
-        filters.append(Event.payment_id == payment_id)
-    if cart_id:
-        filters.append(Event.cart_id == cart_id)
-    if status:
-        filters.append(Event.status == status)
-    if from_:
-        filters.append(Event.published_at >= from_)
-    if to:
-        filters.append(Event.published_at <= to)
-
-    total = db.scalar(select(func.count()).select_from(Event).where(*filters))
-    items = db.scalars(
-        select(Event).where(*filters).order_by(Event.published_at, Event.event_id).limit(limit).offset(offset)
-    ).all()
-    return EventPage(total=total, limit=limit, offset=offset, items=items)
+    ids = None
+    if payment_ids is not None:
+        ids = [p.strip() for p in payment_ids.split(",") if p.strip()]
+        if len(ids) > MAX_PAYMENT_IDS:
+            raise HTTPException(422, f"payment_ids accepts at most {MAX_PAYMENT_IDS} ids")
+    return search_events(
+        db, event_id=event_id, payment_id=payment_id, payment_ids=ids, cart_id=cart_id,
+        status=status, from_=from_, to=to, limit=limit, offset=offset,
+    )

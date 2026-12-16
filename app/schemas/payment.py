@@ -22,6 +22,8 @@ class PaymentOut(BaseModel):
 
 class PaymentPage(BaseModel):
     total: int
+    total_amount: Decimal
+    currency: str = "INR"
     limit: int
     offset: int
     items: list[PaymentOut]

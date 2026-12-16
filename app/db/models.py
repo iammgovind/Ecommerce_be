@@ -18,6 +18,179 @@ class Role(str, enum.Enum):
     VIEWER = "VIEWER"
 
 
+class RunStatus(str, enum.Enum):
+    RUNNING = "RUNNING"
+    WAITING_APPROVAL = "WAITING_APPROVAL"
+    APPROVED = "APPROVED"
+    EXECUTING = "EXECUTING"
+    EXECUTED = "EXECUTED"
+    STOPPED = "STOPPED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class Lesson(Base):
+    """Long-term memory: what the agent learned from a finished incident. Survives a data reset."""
+
+    __tablename__ = "lessons"
+
+    lesson_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(20), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    root_cause_id: Mapped[str] = mapped_column(String(10), index=True)
+    root_cause: Mapped[str] = mapped_column(String(500))
+    signals: Mapped[list] = mapped_column(JSON, default=list)
+    what_fixed: Mapped[str] = mapped_column(String(1000))
+    tricky: Mapped[list] = mapped_column(JSON, default=list)
+    approved_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    outcome: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class Approval(Base):
+    """Every human decision on a plan: who, when, what, and which exact plan version and hash."""
+
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(20), index=True)
+    decision: Mapped[str] = mapped_column(String(10), index=True)
+    plan_version: Mapped[int] = mapped_column(Integer)
+    plan_hash: Mapped[str] = mapped_column(String(64))
+    actor_id: Mapped[int] = mapped_column(Integer)
+    actor_email: Mapped[str] = mapped_column(String(255))
+    comment: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class IncidentRun(Base):
+    """One investigation by the agent. `state` is its notebook, saved after every step."""
+
+    __tablename__ = "incident_runs"
+
+    run_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    alert: Mapped[str] = mapped_column(String(1000))
+    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus), index=True, default=RunStatus.RUNNING)
+    current_step: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    state: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    started_by_id: Mapped[int] = mapped_column(Integer)
+    started_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class RunEvent(Base):
+    """One thing that happened during a run: the live timeline and the observability record."""
+
+    __tablename__ = "run_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(20), index=True)
+    type: Mapped[str] = mapped_column(String(30), index=True)
+    step: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    message: Mapped[str] = mapped_column(String(1000))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    tool_call_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class NotificationTemplate(str, enum.Enum):
+    ORDER_RECOVERED = "ORDER_RECOVERED"
+    REFUND_ISSUED = "REFUND_ISSUED"
+
+
+class Notification(Base):
+    """The dummy outbox: a message that would have been emailed to a customer. Nothing is actually sent."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("payment_id", "template", name="uq_notification_payment_template"),)
+
+    notification_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    payment_id: Mapped[str] = mapped_column(String(30), index=True)
+    customer_email: Mapped[str] = mapped_column(String(255), index=True)
+    channel: Mapped[str] = mapped_column(String(10), default="EMAIL")
+    template: Mapped[NotificationTemplate] = mapped_column(Enum(NotificationTemplate), index=True)
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(String(2000))
+    incident_ref: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class IncidentSeverity(str, enum.Enum):
+    SEV1 = "SEV1"
+    SEV2 = "SEV2"
+    SEV3 = "SEV3"
+
+
+class IncidentStatus(str, enum.Enum):
+    OPEN = "OPEN"
+    MITIGATED = "MITIGATED"
+    RESOLVED = "RESOLVED"
+
+
+class IncidentReport(Base):
+    """The (synthetic) ticket tracking an incident from creation to resolution."""
+
+    __tablename__ = "incident_reports"
+
+    incident_ref: Mapped[str] = mapped_column(String(20), primary_key=True)
+    incident_key: Mapped[str] = mapped_column(String(120), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    severity: Mapped[IncidentSeverity] = mapped_column(Enum(IncidentSeverity), index=True)
+    status: Mapped[IncidentStatus] = mapped_column(Enum(IncidentStatus), index=True, default=IncidentStatus.OPEN)
+    summary: Mapped[str] = mapped_column(String(2000))
+    root_cause: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    impact: Mapped[dict] = mapped_column(JSON, default=dict)
+    actions_taken: Mapped[list] = mapped_column(JSON, default=list)
+    recommendations: Mapped[list] = mapped_column(JSON, default=list)
+    timeline: Mapped[list] = mapped_column(JSON, default=list)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class IdempotencyKey(Base):
+    """One row per completed write action. A repeated action finds its key and does nothing."""
+
+    __tablename__ = "idempotency_keys"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    target: Mapped[str] = mapped_column(String(60), index=True)
+    request: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    caller_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class ToolCallStatus(str, enum.Enum):
+    OK = "OK"
+    ERROR = "ERROR"
+
+
+class ToolCall(Base):
+    """Every tool invocation: the audit and trace record."""
+
+    __tablename__ = "tool_calls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tool: Mapped[str] = mapped_column(String(60), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    arguments: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[ToolCallStatus] = mapped_column(Enum(ToolCallStatus), index=True)
+    result_summary: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    caller_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    caller_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class EventStatus(str, enum.Enum):
     CONSUMED = "CONSUMED"
     DEAD_LETTERED = "DEAD_LETTERED"
@@ -132,6 +305,7 @@ class Deployment(Base):
     status: Mapped[DeploymentStatus] = mapped_column(Enum(DeploymentStatus), default=DeploymentStatus.SUCCESS)
     summary: Mapped[str] = mapped_column(String(255))
     changes: Mapped[list] = mapped_column(JSON, default=list)
+    diff: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class RevokedToken(Base):

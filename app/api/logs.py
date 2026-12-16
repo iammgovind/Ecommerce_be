@@ -1,12 +1,12 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import get_current_user
 from app.auth.schemas import ErrorResponse
-from app.db.models import AppLog, LogLevel, User
+from app.connectors.logs import search_logs
+from app.db.models import LogLevel, User
 from app.db.session import get_db
 from app.schemas.log import LogPage
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/logs", tags=["Logs"])
     responses={401: {"model": ErrorResponse}},
     summary="Search application logs, oldest first",
 )
-def search_logs(
+def search(
     service: str | None = Query(None, description="Only this service"),
     level: LogLevel | None = Query(None, description="INFO, WARN or ERROR"),
     from_: datetime | None = Query(None, alias="from", description="At or after (UTC)"),
@@ -31,22 +31,6 @@ def search_logs(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    filters = []
-    if service:
-        filters.append(AppLog.service == service)
-    if level:
-        filters.append(AppLog.level == level)
-    if from_:
-        filters.append(AppLog.timestamp >= from_)
-    if to:
-        filters.append(AppLog.timestamp <= to)
-    if q:
-        filters.append(AppLog.message.contains(q, autoescape=True))
-    if payment_id:
-        filters.append(AppLog.payment_id == payment_id)
-
-    total = db.scalar(select(func.count()).select_from(AppLog).where(*filters))
-    items = db.scalars(
-        select(AppLog).where(*filters).order_by(AppLog.timestamp, AppLog.id).limit(limit).offset(offset)
-    ).all()
-    return LogPage(total=total, limit=limit, offset=offset, items=items)
+    return search_logs(
+        db, service=service, level=level, from_=from_, to=to, q=q, payment_id=payment_id, limit=limit, offset=offset
+    )

@@ -48,7 +48,7 @@ def test_reset_restores_the_incident_and_keeps_users():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["seeded"]["payments"] == 880 and body["seeded"]["orders"] == 712 and body["seeded"]["events"] == 830
-    assert body["kept"] == ["users", "revoked_tokens"]
+    assert body["kept"] == ["users", "revoked_tokens", "lessons"]
 
     versions = [d["version"] for d in client.get("/deployments", headers=admin).json()]
     assert "v9.9.9" not in versions and "v2.14.0" in versions

@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import get_current_user, require_roles
 from app.auth.schemas import ErrorResponse
+from app.connectors import deployments as deployment_connector
+from app.connectors.base import ToolExecutionError
 from app.db.models import Deployment, Role, User
 from app.db.session import get_db
-from app.schemas.deployment import DeploymentCreate, DeploymentOut
+from app.schemas.deployment import DeploymentCreate, DeploymentDiffOut, DeploymentOut
 
 router = APIRouter(prefix="/deployments", tags=["Deployments"])
 
@@ -26,14 +28,24 @@ def list_deployments(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = select(Deployment)
-    if service:
-        query = query.where(Deployment.service == service)
-    if from_:
-        query = query.where(Deployment.deployed_at >= from_)
-    if to:
-        query = query.where(Deployment.deployed_at <= to)
-    return db.scalars(query.order_by(Deployment.deployed_at.desc(), Deployment.id.desc())).all()
+    return deployment_connector.list_deployments(db, service=service, from_=from_, to=to)
+
+
+@router.get(
+    "/{deployment_id}/diff",
+    response_model=DeploymentDiffOut,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="What one release changed: files, configuration and event schemas",
+)
+def deployment_diff(
+    deployment_id: int,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return deployment_connector.get_deployment_diff(db, deployment_id=deployment_id)
+    except ToolExecutionError as exc:
+        raise HTTPException(exc.status_code, exc.message)
 
 
 @router.post(
