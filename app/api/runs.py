@@ -268,7 +268,7 @@ def reject(run_id: str, body: RejectRequest, user: User = Depends(require_roles(
     run, plan = _pending(db, run_id, body.plan_hash)
     plan = {**plan, "status": "REJECTED", "rejected_by": user.email, "rejection_reason": body.reason}
     _record(db, run_id, "REJECTED", plan, user, body.reason)
-    save_state(db, run, {**run.state, "plan": plan, "outcome": "rejected, no changes made"}, status=RunStatus.COMPLETED)
+    save_state(db, run, {**run.state, "plan": plan, "outcome": "rejected, no changes made"}, status=RunStatus.REJECTED)
     emit(db, run_id, "plan_rejected", f"Plan version {plan['version']} rejected by {user.email}: {body.reason}", "approval",
          {"plan_hash": plan["hash"]})
     emit(db, run_id, "run_completed", "Run finished: plan rejected, no changes were made", "approval")

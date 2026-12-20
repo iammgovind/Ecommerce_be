@@ -26,6 +26,7 @@ class RunStatus(str, enum.Enum):
     EXECUTED = "EXECUTED"
     STOPPED = "STOPPED"
     COMPLETED = "COMPLETED"
+    REJECTED = "REJECTED"
     FAILED = "FAILED"
 
 
